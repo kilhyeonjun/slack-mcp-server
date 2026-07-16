@@ -446,71 +446,71 @@ func (ch *ConversationsHandler) FilesGetHandler(ctx context.Context, request mcp
 	}
 
 	var buf bytes.Buffer
-	downloadURL := fileInfo.URLPrivateDownload
-	if downloadURL == "" {
-		downloadURL = fileInfo.URLPrivate
+	var lastDownloadErr error
+	for _, downloadURL := range fileDownloadURLs(fileInfo) {
+		buf.Reset()
+		if err = ch.apiProvider.Slack().GetFileContext(ctx, downloadURL, &buf); err != nil {
+			lastDownloadErr = err
+			continue
+		}
+		if buf.Len() > 0 {
+			break
+		}
 	}
-	if downloadURL == "" {
-		return nil, errors.New("file has no downloadable URL")
-	}
-
-	err = ch.apiProvider.Slack().GetFileContext(ctx, downloadURL, &buf)
-	if err != nil {
-		ch.logger.Error("Slack GetFileContext failed", zap.Error(err))
-		return nil, err
-	}
-
-	content := buf.Bytes()
-
-	// For image files, return as native MCP image content so the client
-	// can render them directly without base64-in-JSON overflow.
-	if isImageMimetype(fileInfo.Mimetype) {
-		imageData := base64.StdEncoding.EncodeToString(content)
-		metadata := fmt.Sprintf(`{"file_id":"%s","filename":"%s","mimetype":"%s","size":%d}`,
-			fileInfo.ID,
-			escapeJSON(fileInfo.Name),
-			escapeJSON(fileInfo.Mimetype),
-			len(content))
-		return mcp.NewToolResultImage(metadata, imageData, fileInfo.Mimetype), nil
+	if buf.Len() == 0 && lastDownloadErr != nil {
+		ch.logger.Error("Slack file download failed", zap.Error(lastDownloadErr))
+		return nil, lastDownloadErr
 	}
 
-	encoding := "none"
-	var contentStr string
+	return fileContentResult(fileInfo, buf.Bytes()), nil
+}
 
-	if isTextMimetype(fileInfo.Mimetype) {
-		contentStr = string(content)
-	} else {
-		contentStr = base64.StdEncoding.EncodeToString(content)
-		encoding = "base64"
+func fileDownloadURLs(fileInfo *slack.File) []string {
+	candidates := []string{
+		fileInfo.URLPrivateDownload,
+		fileInfo.URLPrivate,
+		fileInfo.Thumb1024,
+		fileInfo.Thumb960,
+		fileInfo.Thumb720,
+		fileInfo.Thumb480,
+		fileInfo.Thumb360,
+		fileInfo.Thumb160,
+		fileInfo.Thumb80,
+		fileInfo.Thumb64,
 	}
+	seen := make(map[string]struct{}, len(candidates))
+	urls := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		if _, ok := seen[candidate]; ok {
+			continue
+		}
+		seen[candidate] = struct{}{}
+		urls = append(urls, candidate)
+	}
+	return urls
+}
 
-	result := fmt.Sprintf(`{"file_id":"%s","filename":"%s","mimetype":"%s","size":%d,"encoding":"%s","content":"%s"}`,
+func fileContentResult(fileInfo *slack.File, content []byte) *mcp.CallToolResult {
+	metadata := fmt.Sprintf(`{"file_id":"%s","filename":"%s","mimetype":"%s","size":%d}`,
 		fileInfo.ID,
 		escapeJSON(fileInfo.Name),
 		escapeJSON(fileInfo.Mimetype),
-		len(content),
-		encoding,
-		escapeJSON(contentStr))
-
-	return mcp.NewToolResultText(result), nil
-}
-
-func isImageMimetype(mimetype string) bool {
-	return strings.HasPrefix(mimetype, "image/")
-}
-
-func isTextMimetype(mimetype string) bool {
-	if strings.HasPrefix(mimetype, "text/") {
-		return true
+		len(content))
+	encoded := base64.StdEncoding.EncodeToString(content)
+	if strings.HasPrefix(fileInfo.Mimetype, "image/") {
+		return mcp.NewToolResultImage(metadata, encoded, fileInfo.Mimetype)
 	}
-	textMimetypes := map[string]bool{
-		"application/json":       true,
-		"application/xml":        true,
-		"application/javascript": true,
-		"application/x-yaml":     true,
-		"application/x-sh":       true,
+	if strings.HasPrefix(fileInfo.Mimetype, "audio/") {
+		return mcp.NewToolResultAudio(metadata, encoded, fileInfo.Mimetype)
 	}
-	return textMimetypes[mimetype]
+	return mcp.NewToolResultResource(metadata, mcp.BlobResourceContents{
+		URI:      "slack-file://" + fileInfo.ID,
+		MIMEType: fileInfo.Mimetype,
+		Blob:     encoded,
+	})
 }
 
 func escapeJSON(s string) string {
