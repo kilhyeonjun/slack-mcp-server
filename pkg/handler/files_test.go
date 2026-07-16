@@ -9,6 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestMaxFileSizeMatchesRAGGuard(t *testing.T) {
+	if maxFileSizeBytes != 20*1024*1024 {
+		t.Fatalf("maxFileSizeBytes = %d, want 20MiB", maxFileSizeBytes)
+	}
+}
+
 func TestFileDownloadURLsPreferOriginalAndFallbackToLargestThumbnail(t *testing.T) {
 	file := &slack.File{
 		URLPrivateDownload: "original",

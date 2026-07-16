@@ -30,7 +30,7 @@ import (
 const (
 	defaultConversationsNumericLimit    = 50
 	defaultConversationsExpressionLimit = "1d"
-	maxFileSizeBytes                    = 5 * 1024 * 1024 // 5MB limit
+	maxFileSizeBytes                    = 20 * 1024 * 1024 // Match the RAG extraction guard.
 )
 
 var validFilterKeys = map[string]struct{}{
