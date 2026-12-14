@@ -443,8 +443,8 @@ func ProvideHTTPClient(cookies []*http.Cookie, logger *zap.Logger) *http.Client 
 	transport = NewUserAgentTransport(transport, userAgent, cookies, logger)
 
 	client := &http.Client{
-		Transport: transport,
-		Timeout:   30 * time.Second,
+		Transport: workerTransport(transport),
+		Timeout:   workerTimeout(),
 	}
 
 	return client
