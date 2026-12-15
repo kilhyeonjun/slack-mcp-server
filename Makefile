@@ -50,6 +50,14 @@ clean: ## Clean up all build artifacts
 build: clean tidy format ## Build the project
 	go build $(COMMON_BUILD_ARGS) -o ./build/$(BINARY_NAME) ./cmd/slack-mcp-server
 
+# Private worker only. Keep Kiro, the public distribution and its clean target untouched.
+.PHONY: build-original
+build-original: ## Build the two company-device workers with reproducible content hashes
+	@test "$$($(GO) env GOVERSION)" = go1.26.2 || { echo 'build-original requires Go 1.26.2' >&2; exit 1; }
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o build/slack-original/slack-original ./cmd/slack-original
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o build/slack-original-windows/slack-original.exe ./cmd/slack-original
+	shasum -a 256 build/slack-original/slack-original build/slack-original-windows/slack-original.exe
+
 .PHONY: build-all-platforms
 build-all-platforms: clean tidy format ## Build the project for all platforms
 	$(foreach os,$(OSES),$(foreach arch,$(ARCHS), \

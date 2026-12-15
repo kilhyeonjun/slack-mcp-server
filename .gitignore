@@ -8,6 +8,8 @@
 /build/slack-mcp-server-*
 /build/slack-mcp-server.dxt
 /build/slack-mcp-server
+/build/slack-original/
+/build/slack-original-windows/
 /slack-mcp-server
 /npm/slack-mcp-server-*/bin/slack-mcp-server-*
 /npm/slack-mcp-server-*/.npmrc
