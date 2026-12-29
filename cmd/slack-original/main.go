@@ -87,14 +87,33 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, profile string, ope
 			return fail("slack_error")
 		}
 	}
-	if file == nil || file.ID != q.File || file.Mode != "hosted" || file.IsExternal || file.Size <= 0 {
+	if file == nil || file.ID != q.File {
+		return fail("invalid_metadata")
+	}
+	switch file.Mode {
+	case "tombstone", "deleted", "hidden_by_limit":
+		return fail("file_denied")
+	case "external":
+		return fail("external_file")
+	case "hosted", "snippet", "post":
+		// Editable files also have private originals. Never reconstruct them from previews.
+	default:
 		return fail("file_unsupported")
+	}
+	if file.IsExternal || file.ExternalType != "" {
+		return fail("external_file")
+	}
+	if file.Size <= 0 {
+		return fail("invalid_metadata")
 	}
 	if file.Size > maxBytes {
 		return fail("file_too_large")
 	}
 	media, _, err := mime.ParseMediaType(file.Mimetype)
-	if err != nil || !strings.Contains(media, "/") || media == "text/html" || media == "application/xhtml+xml" || len(media) > 255 || len(file.Name) > 512 {
+	if err != nil || !strings.Contains(media, "/") || len(media) > 255 || len(file.Name) > 512 {
+		return fail("invalid_metadata")
+	}
+	if media == "text/html" || media == "application/xhtml+xml" {
 		return fail("file_unsupported")
 	}
 	// Select one original. Never try another URL or a thumbnail on failure.
@@ -102,9 +121,12 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, profile string, ope
 	if target == "" {
 		target = file.URLPrivate
 	}
+	if target == "" {
+		return fail("original_unavailable")
+	}
 	u, err := url.Parse(target)
 	if err != nil || u.Scheme != "https" || u.Host != "files.slack.com" || u.User != nil || len(u.Path) < 2 || strings.ContainsAny(target, "#\\") {
-		return fail("file_unsupported")
+		return fail("invalid_metadata")
 	}
 	body := boundedBody{remaining: file.Size}
 	if err := api.GetFileContext(transport.WithOriginal(ctx, file.Size, media), target, &body); err != nil {
