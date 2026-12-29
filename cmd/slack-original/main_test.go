@@ -73,6 +73,38 @@ func TestOriginalUnit(t *testing.T) {
 		}
 	}
 }
+func TestPrivateOriginalBytesUnit(t *testing.T) {
+	for _, tc := range []struct {
+		mode, name, media string
+		data              string
+	}{
+		{"snippet", "sample.py", "text/plain; charset=utf-8", "\xef\xbb\xbf# π\r\nprint(1)\r\n"},
+		{"snippet", "script", "text/x-python", "print('no final newline')"},
+		{"post", "note", "application/vnd.slack-docs", "{\"text\":\"line\\n\"}\n"},
+		{"hosted", "photo.png", "image/png", "\x89PNG\r\n\x1a\n\x00\xff"},
+		{"hosted", "report.pdf", "application/pdf", "%PDF-1.7\n\x00\xff\n%%EOF"},
+		{"hosted", "archive.zip", "application/zip", "PK\x03\x04\x00\xff\r\n"},
+	} {
+		for _, download := range []bool{true, false} {
+			t.Run(tc.mode+"/"+tc.name, func(t *testing.T) {
+				f := sample()
+				f.file.Mode, f.file.Name, f.file.Mimetype = tc.mode, tc.name, tc.media
+				f.file.Editable = tc.mode != "hosted"
+				f.file.Size, f.body = len(tc.data), []byte(tc.data)
+				want := f.file.URLPrivateDownload
+				if !download {
+					f.file.URLPrivateDownload = ""
+					want = f.file.URLPrivate
+				}
+				body, code := invoke(t, f, sampleRequest)
+				if code != "" || len(f.urls) != 1 || f.urls[0] != want || !bytes.Equal(body, f.body) {
+					t.Fatalf("code=%s bytes=%x calls=%v", code, body, f.urls)
+				}
+			})
+		}
+	}
+}
+
 func TestOriginalRefusalUnit(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string
@@ -86,10 +118,22 @@ func TestOriginalRefusalUnit(t *testing.T) {
 		{"scope", "scope_denied", 0, func(f *fixture) { f.infoErr = errors.New("missing_scope") }},
 		{"deleted", "file_denied", 0, func(f *fixture) { f.infoErr = errors.New("file_not_found") }},
 		{"unknown", "slack_error", 0, func(f *fixture) { f.infoErr = errors.New("private error") }},
-		{"wrong id", "file_unsupported", 0, func(f *fixture) { f.file.ID = "F123457" }},
-		{"external", "file_unsupported", 0, func(f *fixture) { f.file.IsExternal = true }},
-		{"wrong host", "file_unsupported", 0, func(f *fixture) { f.file.URLPrivateDownload = "https://files.slack.com.example/x" }},
-		{"thumb only", "file_unsupported", 0, func(f *fixture) { f.file.URLPrivateDownload = ""; f.file.URLPrivate = "" }},
+		{"wrong id", "invalid_metadata", 0, func(f *fixture) { f.file.ID = "F123457" }},
+		{"deleted mode", "file_denied", 0, func(f *fixture) { f.file.Mode = "tombstone" }},
+		{"hidden", "file_denied", 0, func(f *fixture) { f.file.Mode = "hidden_by_limit" }},
+		{"external", "external_file", 0, func(f *fixture) { f.file.IsExternal = true }},
+		{"remote snippet", "external_file", 0, func(f *fixture) { f.file.Mode = "snippet"; f.file.IsExternal = true }},
+		{"remote post", "external_file", 0, func(f *fixture) { f.file.Mode = "post"; f.file.ExternalType = "gdrive" }},
+		{"external mode", "external_file", 0, func(f *fixture) { f.file.Mode = "external" }},
+		{"unknown mode", "file_unsupported", 0, func(f *fixture) { f.file.Mode = "unknown" }},
+		{"no size", "invalid_metadata", 0, func(f *fixture) { f.file.Size = 0 }},
+		{"bad mime", "invalid_metadata", 0, func(f *fixture) { f.file.Mimetype = "invalid" }},
+		{"html", "file_unsupported", 0, func(f *fixture) { f.file.Mimetype = "text/html" }},
+		{"wrong host", "invalid_metadata", 0, func(f *fixture) { f.file.URLPrivateDownload = "https://files.slack.com.example/x" }},
+		{"userinfo", "invalid_metadata", 0, func(f *fixture) { f.file.URLPrivateDownload = "https://other@files.slack.com/x" }},
+		{"http", "invalid_metadata", 0, func(f *fixture) { f.file.URLPrivateDownload = "http://files.slack.com/x" }},
+		{"thumb only", "original_unavailable", 0, func(f *fixture) { f.file.URLPrivateDownload = ""; f.file.URLPrivate = "" }},
+		{"snippet denied", "file_denied", 1, func(f *fixture) { f.file.Mode = "snippet"; f.downloadErr = transport.ErrFileDenied }},
 		{"limit", "file_too_large", 0, func(f *fixture) { f.file.Size = maxBytes + 1 }},
 		{"empty", "invalid_download", 1, func(f *fixture) { f.body = nil }},
 		{"truncated", "invalid_download", 1, func(f *fixture) { f.body = f.body[:3] }},
