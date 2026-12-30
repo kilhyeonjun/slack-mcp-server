@@ -78,11 +78,13 @@ func (g originalGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	encoding := resp.Header.Values("Content-Encoding")
 	media, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	// Why: Slack can serve url_private_download as force-download instead of the file's own type.
+	generic := media == "application/octet-stream" || media == "application/force-download"
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Range") != "" ||
 		resp.Uncompressed || len(encoding) > 1 || (len(encoding) == 1 && !strings.EqualFold(encoding[0], "identity")) ||
 		(resp.ContentLength >= 0 && resp.ContentLength != spec.size) || len(resp.Header.Values("Content-Type")) != 1 ||
 		err != nil || media == "text/html" || media == "application/xhtml+xml" ||
-		(media != spec.media && media != "application/octet-stream") {
+		(media != spec.media && !generic) {
 		resp.Body.Close()
 		return nil, errors.New("invalid original response")
 	}
