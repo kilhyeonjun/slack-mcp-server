@@ -22,6 +22,8 @@ func TestOriginalResponseUnit(t *testing.T) {
 	}{
 		{"original", 200, "image/png", 4, true, true},
 		{"binary", 200, "application/octet-stream", -1, true, true},
+		{"force download", 200, "application/force-download", 4, true, true},
+		{"force download size", 200, "application/force-download", 6, true, false},
 		{"redirect", 302, "image/png", 4, true, false},
 		{"forbidden", 403, "image/png", 4, true, false},
 		{"html", 200, "text/html; charset=utf-8", 4, true, false},
